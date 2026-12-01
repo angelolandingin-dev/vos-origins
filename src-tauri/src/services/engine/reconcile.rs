@@ -2,7 +2,7 @@
 //! Overwrites selected directories byte-for-byte from source to destination while
 //! preserving path-safety, secret, globalFiles, lockfile, and manifest guards.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -337,6 +337,7 @@ pub fn inspect_tree(input: InspectTreeInput<'_>) -> AppResult<ReconcileTreeSnaps
         }
     }
 
+    let mut crlf_cache: HashMap<(String, String), bool> = HashMap::new();
     let mut file_nodes: BTreeMap<String, ReconcileDirectoryNode> = BTreeMap::new();
     for (path, src_entry) in &source_tree {
         let classification = classify::classify_path(
@@ -344,6 +345,17 @@ pub fn inspect_tree(input: InspectTreeInput<'_>) -> AppResult<ReconcileTreeSnaps
             &input.entry.integration_policy,
             Some(src_entry.mode.as_str()),
         );
+        let dst_entry = dest_tree.get(path);
+        let is_identical_to_dest = dst_entry.is_some_and(|dst| {
+            dst.mode == src_entry.mode
+                && blobs_match_text_crlf(
+                    input.source_dir,
+                    input.dest_dir,
+                    &mut crlf_cache,
+                    &src_entry.blob,
+                    &dst.blob,
+                )
+        });
         if matches!(
             classification.status,
             PathStatus::Apply | PathStatus::ExplicitReview
@@ -352,12 +364,9 @@ pub fn inspect_tree(input: InspectTreeInput<'_>) -> AppResult<ReconcileTreeSnaps
                 Some((p, n)) => (Some(p.to_string()), n.to_string()),
                 None => (None, path.clone()),
             };
-            let dst_entry = dest_tree.get(path);
             let (added, modified, unchanged, exists_in_dest) = match dst_entry {
                 None => (1, 0, 0, false),
-                Some(dst) if dst.blob == src_entry.blob && dst.mode == src_entry.mode => {
-                    (0, 0, 1, true)
-                }
+                Some(_) if is_identical_to_dest => (0, 0, 1, true),
                 Some(_) => (0, 1, 0, true),
             };
             file_nodes.insert(
@@ -388,7 +397,7 @@ pub fn inspect_tree(input: InspectTreeInput<'_>) -> AppResult<ReconcileTreeSnaps
             continue;
         }
         let ancestors = collect_ancestor_dirs(path);
-        match dest_tree.get(path) {
+        match dst_entry {
             None => {
                 for dir in ancestors {
                     if let Some(t) = dirs.get_mut(&dir) {
@@ -397,14 +406,12 @@ pub fn inspect_tree(input: InspectTreeInput<'_>) -> AppResult<ReconcileTreeSnaps
                     }
                 }
             }
-            Some(dst_entry) => {
-                let identical =
-                    src_entry.blob == dst_entry.blob && src_entry.mode == dst_entry.mode;
+            Some(_) => {
                 for dir in ancestors {
                     if let Some(t) = dirs.get_mut(&dir) {
                         t.exists_in_dest = true;
                         t.total_source_files += 1;
-                        if identical {
+                        if is_identical_to_dest {
                             t.unchanged += 1;
                         } else {
                             t.modified += 1;
@@ -630,6 +637,7 @@ pub fn plan(input: PlanInput<'_>) -> ReconcilePlan {
     let mut explicit_review_paths: Vec<String> = Vec::new();
     let mut explicit_global_paths: Vec<String> = Vec::new();
 
+    let mut crlf_cache: HashMap<(String, String), bool> = HashMap::new();
     for path in all_paths {
         let Some((folder, is_exact_file)) = matching_selection(&path, &canonical_folders) else {
             continue;
@@ -669,7 +677,15 @@ pub fn plan(input: PlanInput<'_>) -> ReconcilePlan {
                 let action = match (src_entry, dst_entry) {
                     (Some(_), None) => ReconcileFileAction::Add,
                     (Some(s), Some(d)) => {
-                        if s.blob == d.blob && s.mode == d.mode {
+                        if s.mode == d.mode
+                            && blobs_match_text_crlf(
+                                input.source_dir,
+                                input.dest_dir,
+                                &mut crlf_cache,
+                                &s.blob,
+                                &d.blob,
+                            )
+                        {
                             out.unchanged_count += 1;
                             continue;
                         }
@@ -1576,6 +1592,35 @@ fn populate_and_commit(
         .filter(|path| !committed.contains(*path))
         .collect();
     if !missing.is_empty() {
+        // Git line-ending normalization (core.autocrlf / .gitattributes) can
+        // turn a written file into a zero-diff against the destination index,
+        // omitting it from `git show --name-only`. Verify against the actual
+        // committed tree before blaming `.gitignore`.
+        let commit_tree = distribute::tree_index(worktree, &commit_sha);
+        let source_tree = distribute::tree_index(input.source_dir, &input.plan.source_sha);
+        let action_by_path: HashMap<&str, ReconcileFileAction> = selected
+            .iter()
+            .map(|f| (f.path.as_str(), f.action))
+            .collect();
+        let mut crlf_cache: HashMap<(String, String), bool> = HashMap::new();
+        missing.retain(|path| match action_by_path.get(path) {
+            Some(ReconcileFileAction::Delete) => commit_tree.contains_key(*path),
+            Some(ReconcileFileAction::Add | ReconcileFileAction::Overwrite) => {
+                match (source_tree.get(*path), commit_tree.get(*path)) {
+                    (Some(src), Some(dst)) => !blobs_match_text_crlf(
+                        input.source_dir,
+                        worktree,
+                        &mut crlf_cache,
+                        &src.blob,
+                        &dst.blob,
+                    ),
+                    _ => true,
+                }
+            }
+            None => !commit_tree.contains_key(*path),
+        });
+    }
+    if !missing.is_empty() {
         missing.sort_unstable();
         return Err(Blocker::new(
             "STAGED_MISMATCH",
@@ -1588,6 +1633,36 @@ fn populate_and_commit(
     }
 
     Ok(commit_sha)
+}
+
+fn blobs_match_text_crlf(
+    source_dir: &Path,
+    dest_dir: &Path,
+    cache: &mut HashMap<(String, String), bool>,
+    src_blob: &str,
+    dst_blob: &str,
+) -> bool {
+    if src_blob == dst_blob {
+        return true;
+    }
+    let key = (src_blob.to_string(), dst_blob.to_string());
+    if let Some(&matched) = cache.get(&key) {
+        return matched;
+    }
+    let matched = (|| {
+        let src_out = git::run(source_dir, &["cat-file", "blob", src_blob]).ok()?;
+        if src_out.status != 0 || apply::is_binary(&src_out.stdout) {
+            return Some(false);
+        }
+        let dst_out = git::run(dest_dir, &["cat-file", "blob", dst_blob]).ok()?;
+        if dst_out.status != 0 || apply::is_binary(&dst_out.stdout) {
+            return Some(false);
+        }
+        Some(apply::strip_cr(&src_out.stdout) == apply::strip_cr(&dst_out.stdout))
+    })()
+    .unwrap_or(false);
+    cache.insert(key, matched);
+    matched
 }
 
 fn deliver_commit(
@@ -2441,6 +2516,83 @@ mod tests {
                 .replace("\r\n", "\n"),
             "export const o = 'main';\n"
         );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn crlf_only_difference_is_unchanged_and_does_not_fail_reconcile() {
+        let root = temp_dir("crlf");
+        let sub_dir = root.join("sub");
+        let main_dir = root.join("main");
+        let work_tmp = root.join("work");
+        std::fs::create_dir_all(&sub_dir).unwrap();
+        std::fs::create_dir_all(&main_dir).unwrap();
+        std::fs::create_dir_all(&work_tmp).unwrap();
+
+        git_ok(&sub_dir, &["init", "-q", "-b", "master"]);
+        write_file(
+            &sub_dir,
+            "src/modules/fm/same.tsx",
+            "export const same = 1;\nexport const line2 = 2;\n",
+        );
+        write_file(
+            &sub_dir,
+            "src/modules/fm/changed.tsx",
+            "export const v = 'new';\n",
+        );
+        let sub_sha = git_commit(&sub_dir, "sub");
+
+        git_ok(&main_dir, &["init", "-q", "-b", "master"]);
+        write_file(
+            &main_dir,
+            "src/modules/fm/same.tsx",
+            "export const same = 1;\r\nexport const line2 = 2;\r\n",
+        );
+        write_file(
+            &main_dir,
+            "src/modules/fm/changed.tsx",
+            "export const v = 'old';\r\n",
+        );
+        let main_sha = git_commit(&main_dir, "main");
+
+        let entry = test_entry();
+        let github = StubGitHubOps::new();
+        let p = plan(PlanInput {
+            direction: ReconcileDirection::SubsystemToMain,
+            entry: &entry,
+            main_repo: "org/main",
+            main_branch: "master",
+            source_dir: &sub_dir,
+            source_branch: "master",
+            source_sha: &sub_sha,
+            dest_dir: &main_dir,
+            dest_branch: "master",
+            dest_sha: &main_sha,
+            delivery: PromotionDelivery::LocalDirect,
+            folders: &["src/modules/fm".to_string()],
+            excluded_paths: &HashSet::new(),
+            github: &github,
+        });
+        assert!(p.blockers.is_empty(), "{:?}", p.blockers);
+        assert_eq!(p.unchanged_count, 1, "CRLF-only diff must be unchanged");
+        assert_eq!(p.files.len(), 1);
+        assert_eq!(p.files[0].path, "src/modules/fm/changed.tsx");
+
+        let out = run(RunInput {
+            plan: &p,
+            entry: &entry,
+            source_dir: &sub_dir,
+            dest_dir: &main_dir,
+            excluded_paths: &HashSet::new(),
+            message: Some("sync fm"),
+            attribute_to_account: false,
+            account: None,
+            temp_root: &work_tmp,
+            remote_url: None,
+            github: &github,
+        });
+        assert!(out.ok, "{:?}", out.blockers);
 
         let _ = std::fs::remove_dir_all(&root);
     }
