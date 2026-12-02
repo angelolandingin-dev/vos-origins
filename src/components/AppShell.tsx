@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   CircleAlert,
   Copy,
   GitBranch,
@@ -21,10 +22,10 @@ import {
 import type { AuthStatus } from '../api/types';
 import { isTauriRuntime } from '../api/invoke';
 import { NAV_ITEMS, type Route } from '../app/navigation';
-import type { AsyncResult, Notice } from '../app/context';
+import type { AsyncResult, Notice, PromotionState } from '../app/context';
 import type { UpdateInfo } from '../app/updater';
 import { cx } from './ui/cx';
-import { Button, GitHubMark, IconButton } from './ui/primitives';
+import { Button, GitHubMark, IconButton, Spinner } from './ui/primitives';
 
 /** Persistent desktop shell (spec §3.1). The target branch stays visible because statuses are per (subsystem, SHA, target). */
 
@@ -38,6 +39,9 @@ export interface AppShellProps {
   selectedSubsystemName: string | null;
   availableUpdate?: UpdateInfo | null;
   onOpenUpdates?: () => void;
+  promotion?: PromotionState;
+  onReopenPromotion?: () => void;
+  onDismissPromotionDock?: () => void;
   notice: Notice | null;
   onDismissNotice: () => void;
   children: ReactNode;
@@ -283,6 +287,9 @@ export function AppShell({
   selectedSubsystemName,
   availableUpdate,
   onOpenUpdates,
+  promotion,
+  onReopenPromotion,
+  onDismissPromotionDock,
   notice,
   onDismissNotice,
   children,
@@ -441,11 +448,99 @@ export function AppShell({
         <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
       </main>
 
+      {promotion &&
+      !promotion.open &&
+      onReopenPromotion &&
+      (promotion.dispatching ||
+        (promotion.docked && (promotion.result !== null || promotion.error !== null))) ? (
+        <PromotionProgressDock
+          promotion={promotion}
+          onReopen={onReopenPromotion}
+          onDismiss={onDismissPromotionDock}
+        />
+      ) : null}
+
       {notice ? (
         <ToastNotification key={notice.id} notice={notice} onDismiss={onDismissNotice} />
       ) : null}
 
       <WindowResizeHandles />
+    </div>
+  );
+}
+
+function PromotionProgressDock({
+  promotion,
+  onReopen,
+  onDismiss,
+}: {
+  promotion: PromotionState;
+  onReopen: () => void;
+  onDismiss?: () => void;
+}) {
+  const running = promotion.dispatching;
+  const succeeded = !running && promotion.result?.accepted === true;
+  const failed = !running && !succeeded;
+  const latestStep = promotion.progress[promotion.progress.length - 1];
+  const label = running
+    ? (latestStep?.label ?? 'Promoting…')
+    : succeeded
+      ? 'Promotion complete'
+      : 'Promotion failed';
+  const sublabel = running
+    ? `${promotion.shas.length} commit${promotion.shas.length === 1 ? '' : 's'}${
+        promotion.progress.length > 0 ? ` · step ${promotion.progress.length}` : ''
+      }`
+    : succeeded
+      ? 'Click to view result'
+      : 'Click to inspect error';
+
+  return (
+    <div className="pointer-events-none fixed right-4 bottom-[45px] z-40">
+      <div
+        role="status"
+        aria-live="polite"
+        className={cx(
+          'pointer-events-auto flex max-w-[20rem] items-center gap-2 rounded-t-md border border-b-0 bg-overlay px-2.5 py-1.5 text-xs text-fg shadow-dialog animate-fade-in',
+          running && 'border-accent/65',
+          succeeded && 'border-status-applied/65',
+          failed && 'border-status-blocked/65',
+        )}
+      >
+        <button
+          type="button"
+          onClick={onReopen}
+          title="Open promotion progress"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+        >
+          {running ? (
+            <Spinner className="h-3.5 w-3.5 shrink-0 text-accent" />
+          ) : succeeded ? (
+            <CheckCircle2
+              className="h-3.5 w-3.5 shrink-0 text-status-applied-ink"
+              aria-hidden="true"
+            />
+          ) : (
+            <CircleAlert
+              className="h-3.5 w-3.5 shrink-0 text-status-blocked-ink"
+              aria-hidden="true"
+            />
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[11px] font-semibold text-fg">{label}</span>
+            <span className="mono block truncate text-[10px] text-muted">{sublabel}</span>
+          </span>
+          <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+        </button>
+        {!running && onDismiss ? (
+          <IconButton
+            icon={X}
+            label="Dismiss promotion status"
+            onClick={onDismiss}
+            className="h-5 w-5"
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

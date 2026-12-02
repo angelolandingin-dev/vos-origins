@@ -71,6 +71,9 @@ export default function App() {
         selectedSubsystemName={app.selectedSubsystem?.name ?? null}
         availableUpdate={app.availableUpdate}
         onOpenUpdates={() => openSettings('updates')}
+        promotion={app.promotion}
+        onReopenPromotion={app.reopenPromotionDialog}
+        onDismissPromotionDock={app.dismissPromotionDock}
         notice={app.notice}
         onDismissNotice={app.dismissNotice}
       >

@@ -77,6 +77,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [promotion, setPromotion] = useState<PromotionInternal>({
     open: false,
+    docked: false,
     shas: [],
     commits: [],
     mode: 'individual',
@@ -332,26 +333,49 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const openPromotionDialog = useCallback(
     (shas: string[], commits: CommitSummary[], options?: { excludedPaths?: string[] }) => {
-      setPromotion({
-        open: true,
-        shas,
-        commits,
-        mode: 'individual',
-        baseSha: '',
-        delivery: 'local_direct',
-        message: '',
-        excludedPaths: options?.excludedPaths ?? [],
-        dispatching: false,
-        progress: [],
-        error: null,
-        result: null,
+      setPromotion((current) => {
+        // Never clobber an in-flight promotion: reopen it so the user sees live progress.
+        if (current.dispatching) {
+          return { ...current, open: true };
+        }
+        return {
+          open: true,
+          docked: false,
+          shas,
+          commits,
+          mode: 'individual',
+          baseSha: '',
+          delivery: 'local_direct',
+          message: '',
+          excludedPaths: options?.excludedPaths ?? [],
+          dispatching: false,
+          progress: [],
+          error: null,
+          result: null,
+        };
       });
     },
     [],
   );
 
   const closePromotionDialog = useCallback(
-    () => setPromotion((current) => ({ ...current, open: false })),
+    () =>
+      setPromotion((current) => ({
+        ...current,
+        open: false,
+        docked: current.dispatching,
+      })),
+    [],
+  );
+
+  const reopenPromotionDialog = useCallback(
+    () => setPromotion((current) => ({ ...current, open: true })),
+    [],
+  );
+
+  const dismissPromotionDock = useCallback(
+    () =>
+      setPromotion((current) => (current.dispatching ? current : { ...current, docked: false })),
     [],
   );
 
@@ -527,6 +551,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       },
       openPromotionDialog,
       closePromotionDialog,
+      reopenPromotionDialog,
+      dismissPromotionDock,
       removePromotionSha,
       setPromotionMode,
       setPromotionBaseSha,
@@ -573,6 +599,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       promotionPreflight,
       openPromotionDialog,
       closePromotionDialog,
+      reopenPromotionDialog,
+      dismissPromotionDock,
       removePromotionSha,
       setPromotionMode,
       setPromotionBaseSha,

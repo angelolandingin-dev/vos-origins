@@ -88,6 +88,7 @@ export function useAsyncData<T>(loader: () => Promise<T>, deps: unknown[]): Asyn
 
 export interface PromotionState {
   open: boolean;
+  docked: boolean;
   shas: string[];
   commits: CommitSummary[];
   mode: PromotionMode;
@@ -159,6 +160,8 @@ export interface AppContextValue {
     options?: { excludedPaths?: string[] },
   ) => void;
   closePromotionDialog: () => void;
+  reopenPromotionDialog: () => void;
+  dismissPromotionDock: () => void;
   removePromotionSha: (sha: string) => void;
   setPromotionMode: (mode: PromotionMode) => void;
   setPromotionBaseSha: (sha: string) => void;
