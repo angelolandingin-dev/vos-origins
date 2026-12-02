@@ -496,7 +496,7 @@ function PromotionProgressDock({
       : 'Click to inspect error';
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-[45px] z-40">
+    <div className="pointer-events-none fixed right-4 bottom-[42px] z-40">
       <div
         role="status"
         aria-live="polite"
