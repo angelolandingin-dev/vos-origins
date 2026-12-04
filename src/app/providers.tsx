@@ -26,14 +26,23 @@ import { findUpdate, type UpdateInfo } from './updater';
 const DEFAULT_TARGET_BRANCH = 'staging';
 
 const TARGET_BRANCH_KEY = 'vos-origins.target-branch';
+const SELECTED_SUBSYSTEM_KEY = 'vos-origins.selected-subsystem';
 
-function readTargetBranchSetting(): string | null {
+function readStoredSetting(key: string): string | null {
   try {
-    const value = window.localStorage.getItem(TARGET_BRANCH_KEY);
+    const value = window.localStorage.getItem(key);
     return value && value.length > 0 ? value : null;
   } catch {
     return null;
   }
+}
+
+function readTargetBranchSetting(): string | null {
+  return readStoredSetting(TARGET_BRANCH_KEY);
+}
+
+function readSelectedSubsystemSetting(): string | null {
+  return readStoredSetting(SELECTED_SUBSYSTEM_KEY);
 }
 
 type PromotionInternal = Omit<
@@ -65,7 +74,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const [dataVersion, setDataVersion] = useState(0);
-  const [selectedSubsystemIdSetting, setSelectedSubsystemId] = useState<string | null>(null);
+  const [selectedSubsystemIdSetting, setSelectedSubsystemId] = useState<string | null>(
+    readSelectedSubsystemSetting,
+  );
   const [targetBranchSetting, setTargetBranchState] = useState<string | null>(
     readTargetBranchSetting,
   );
@@ -77,6 +88,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [promotion, setPromotion] = useState<PromotionInternal>({
     open: false,
+    docked: false,
     shas: [],
     commits: [],
     mode: 'individual',
@@ -111,10 +123,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const subsystemList = subsystems.data;
 
-  // Defaults to the first entry (preferring hr-management); derived during render so a user selection always wins.
+  // Remembers the last chosen subsystem across restarts; falls back cleanly if it was removed.
   const selectedSubsystemId = useMemo(() => {
-    if (selectedSubsystemIdSetting) return selectedSubsystemIdSetting;
-    if (!subsystemList || subsystemList.length === 0) return null;
+    if (!subsystemList || subsystemList.length === 0) {
+      return selectedSubsystemIdSetting;
+    }
+    if (
+      selectedSubsystemIdSetting &&
+      subsystemList.some((subsystem) => subsystem.id === selectedSubsystemIdSetting)
+    ) {
+      return selectedSubsystemIdSetting;
+    }
     const preferred =
       subsystemList.find((subsystem) => subsystem.id === 'hr-management') ?? subsystemList[0];
     return preferred?.id ?? null;
@@ -243,6 +262,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setSelectedShasState([]);
     setSelectedSummaries(new Map());
     setFocusedSha(null);
+    try {
+      window.localStorage.setItem(SELECTED_SUBSYSTEM_KEY, id);
+    } catch {
+      /* Storage unavailable - the selection simply does not survive a restart. */
+    }
   }, []);
 
   const toggleSha = useCallback(
@@ -332,26 +356,49 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const openPromotionDialog = useCallback(
     (shas: string[], commits: CommitSummary[], options?: { excludedPaths?: string[] }) => {
-      setPromotion({
-        open: true,
-        shas,
-        commits,
-        mode: 'individual',
-        baseSha: '',
-        delivery: 'local_direct',
-        message: '',
-        excludedPaths: options?.excludedPaths ?? [],
-        dispatching: false,
-        progress: [],
-        error: null,
-        result: null,
+      setPromotion((current) => {
+        // Never clobber an in-flight promotion: reopen it so the user sees live progress.
+        if (current.dispatching) {
+          return { ...current, open: true };
+        }
+        return {
+          open: true,
+          docked: false,
+          shas,
+          commits,
+          mode: 'individual',
+          baseSha: '',
+          delivery: 'local_direct',
+          message: '',
+          excludedPaths: options?.excludedPaths ?? [],
+          dispatching: false,
+          progress: [],
+          error: null,
+          result: null,
+        };
       });
     },
     [],
   );
 
   const closePromotionDialog = useCallback(
-    () => setPromotion((current) => ({ ...current, open: false })),
+    () =>
+      setPromotion((current) => ({
+        ...current,
+        open: false,
+        docked: current.dispatching,
+      })),
+    [],
+  );
+
+  const reopenPromotionDialog = useCallback(
+    () => setPromotion((current) => ({ ...current, open: true })),
+    [],
+  );
+
+  const dismissPromotionDock = useCallback(
+    () =>
+      setPromotion((current) => (current.dispatching ? current : { ...current, docked: false })),
     [],
   );
 
@@ -527,6 +574,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       },
       openPromotionDialog,
       closePromotionDialog,
+      reopenPromotionDialog,
+      dismissPromotionDock,
       removePromotionSha,
       setPromotionMode,
       setPromotionBaseSha,
@@ -573,6 +622,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       promotionPreflight,
       openPromotionDialog,
       closePromotionDialog,
+      reopenPromotionDialog,
+      dismissPromotionDock,
       removePromotionSha,
       setPromotionMode,
       setPromotionBaseSha,

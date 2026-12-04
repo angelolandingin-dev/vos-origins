@@ -21,6 +21,7 @@ import type { CacheStats } from '../api/types';
 import { useApp, useAsyncData, type SettingsGroup } from '../app/context';
 import { currentVersion, installUpdate } from '../app/updater';
 import { RegistryEditor } from '../components/RegistryEditor';
+import { SeasonalControl } from '../components/SeasonalEffects';
 import { ThemeControl } from '../components/ThemeControl';
 import { cx } from '../components/ui/cx';
 import { formatDateTime } from '../components/ui/format';
@@ -687,6 +688,12 @@ export function Settings() {
                     description="Follow your operating system appearance or lock to Light or Dark."
                   >
                     <ThemeControl />
+                  </SettingRow>
+                  <SettingRow
+                    label="Seasonal effects"
+                    description="Subtle snowfall and minimal string lights along the top bar. Auto enables in December."
+                  >
+                    <SeasonalControl />
                   </SettingRow>
                 </SettingSection>
 
