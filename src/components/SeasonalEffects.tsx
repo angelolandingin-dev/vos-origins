@@ -152,8 +152,8 @@ export function SnowfallCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const BUCKET_PX = 2;
-    const MAX_PILE = 7.5;
+    const BUCKET_PX = 4;
+    const MAX_PILE = 13;
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -178,8 +178,12 @@ export function SnowfallCanvas() {
 
     const seedPile = (arr: Float32Array) => {
       for (let i = 0; i < arr.length; i++) {
-        const wave = Math.sin(i * 0.09) * 0.35 + Math.sin(i * 0.23 + 1.3) * 0.25;
-        arr[i] = Math.max(0.4, 0.85 + wave);
+        // Gentle, plump rolling drifts visible right on startup.
+        const rolling =
+          Math.sin(i * 0.055) * 1.4 +
+          Math.sin(i * 0.13 + 1.1) * 0.95 +
+          Math.cos(i * 0.24 + 2.4) * 0.45;
+        arr[i] = Math.max(2.2, 4.2 + rolling);
       }
     };
 
@@ -188,34 +192,36 @@ export function SnowfallCanvas() {
       return {
         x: Math.random() * width,
         y: randomY ? Math.random() * Math.max(100, groundY) : -8 - Math.random() * 24,
-        r: 1.1 + depth * 2.0,
+        r: 1.2 + depth * 2.2,
         speedY: 16 + depth * 26,
         driftAmp: 6 + depth * 12,
         driftFreq: 0.4 + Math.random() * 0.6,
         phase: Math.random() * Math.PI * 2,
-        opacity: 0.24 + depth * 0.46,
+        opacity: 0.26 + depth * 0.48,
       };
     };
 
     const depositSnow = (x: number, radius: number) => {
       const center = Math.round(x / BUCKET_PX);
-      const amount = 0.28 + radius * 0.16;
-      const spread = [0.22, 0.58, 1.0, 0.58, 0.22];
-      for (let offset = -2; offset <= 2; offset++) {
+      const amount = 0.55 + radius * 0.32;
+      const spread = [0.12, 0.35, 0.72, 1.0, 0.72, 0.35, 0.12];
+      for (let offset = -3; offset <= 3; offset++) {
         const idx = center + offset;
         if (idx < 0 || idx >= pile.length) continue;
-        const w = spread[offset + 2] ?? 0;
+        const w = spread[offset + 3] ?? 0;
         const next = (pile[idx] ?? 0) + amount * w;
         pile[idx] = Math.min(MAX_PILE, next);
       }
-      // Gentle local smoothing so snow settles into organic micro-drifts.
-      for (let offset = -2; offset <= 2; offset++) {
-        const idx = center + offset;
-        if (idx <= 0 || idx >= pile.length - 1) continue;
-        const left = pile[idx - 1] ?? 0;
-        const mid = pile[idx] ?? 0;
-        const right = pile[idx + 1] ?? 0;
-        pile[idx] = mid * 0.78 + (left + right) * 0.11;
+      // Two smoothing passes keep drifts plump and rounded rather than spiky.
+      for (let pass = 0; pass < 2; pass++) {
+        for (let offset = -4; offset <= 4; offset++) {
+          const idx = center + offset;
+          if (idx <= 0 || idx >= pile.length - 1) continue;
+          const left = pile[idx - 1] ?? 0;
+          const mid = pile[idx] ?? 0;
+          const right = pile[idx + 1] ?? 0;
+          pile[idx] = mid * 0.64 + (left + right) * 0.18;
+        }
       }
     };
 
@@ -319,6 +325,21 @@ export function SnowfallCanvas() {
         }
         ctx.fillStyle = snowGrad;
         ctx.fill();
+
+        // Soft bright crest along the snowdrift contour.
+        ctx.beginPath();
+        ctx.moveTo(0, groundY - (pile[0] ?? 0));
+        for (let i = 1; i < pile.length - 1; i++) {
+          const x = i * BUCKET_PX;
+          const y = groundY - (pile[i] ?? 0);
+          const nextX = (i + 1) * BUCKET_PX;
+          const nextY = groundY - (pile[i + 1] ?? 0);
+          ctx.quadraticCurveTo(x, y, (x + nextX) * 0.5, (y + nextY) * 0.5);
+        }
+        ctx.lineTo(width, groundY - (pile[pile.length - 1] ?? 0));
+        ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
 
       rafId = window.requestAnimationFrame(render);
