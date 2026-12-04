@@ -254,3 +254,66 @@ export function SnowfallCanvas() {
     <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-30" />
   );
 }
+
+function FrostCornerSvg({ id, className }: { id: string; className?: string }) {
+  return (
+    <svg
+      width="132"
+      height="132"
+      viewBox="0 0 132 132"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <defs>
+        <radialGradient
+          id={id}
+          cx="0"
+          cy="0"
+          r="1"
+          gradientUnits="userSpaceOnUse"
+          gradientTransform="scale(128)"
+        >
+          <stop offset="0%" stopColor="var(--frost-tint)" stopOpacity="0.32" />
+          <stop offset="48%" stopColor="var(--frost-tint)" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="var(--frost-tint)" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="132" height="132" fill={`url(#${id})`} />
+      <g stroke="var(--frost-crystal)" strokeLinecap="round" strokeWidth="1" opacity="0.5">
+        <path d="M2 2 L54 54 M18 18 L18 32 M18 18 L32 18 M34 34 L34 45 M34 34 L45 34" />
+        <path d="M2 2 L76 22 M28 9 L36 2 M48 14 L54 6 M48 14 L42 24" />
+        <path d="M2 2 L22 76 M9 28 L2 36 M14 48 L6 54 M14 48 L24 42" />
+        <path d="M2 2 L92 6 M38 3 L45 10 M66 4 L72 11" opacity="0.6" />
+        <path d="M2 2 L6 92 M3 38 L10 45 M4 66 L11 72" opacity="0.6" />
+      </g>
+      <g fill="var(--frost-crystal)" opacity="0.42">
+        <circle cx="58" cy="24" r="1.2" />
+        <circle cx="24" cy="58" r="1.2" />
+        <circle cx="42" cy="42" r="1.4" />
+        <circle cx="72" cy="14" r="0.9" />
+        <circle cx="14" cy="72" r="0.9" />
+      </g>
+    </svg>
+  );
+}
+
+export function FrostedCorners() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none"
+    >
+      <FrostCornerSvg id="frost-glow-tl" className="absolute top-0 left-0" />
+      <FrostCornerSvg id="frost-glow-tr" className="absolute top-0 right-0 -scale-x-100" />
+      <FrostCornerSvg
+        id="frost-glow-bl"
+        className="absolute bottom-0 left-0 -scale-y-100 opacity-75"
+      />
+      <FrostCornerSvg
+        id="frost-glow-br"
+        className="absolute right-0 bottom-0 -scale-x-100 -scale-y-100 opacity-75"
+      />
+    </div>
+  );
+}
