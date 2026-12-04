@@ -152,7 +152,7 @@ export function SnowfallCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const BUCKET_PX = 4;
+    const BUCKET_PX = 8;
     const MAX_PILE = 10;
 
     let width = window.innerWidth;
@@ -165,14 +165,23 @@ export function SnowfallCanvas() {
     let rafId = 0;
     let lastTime = performance.now();
 
-    const floorAt = (i: number) =>
-      Math.max(1.6, 2.5 + Math.sin(i * 0.055) * 0.65 + Math.sin(i * 0.13 + 1.1) * 0.35);
+    // Taper smoothly to 0 at the left/right window edges so there are no sharp vertical cliffs.
+    const edgeTaper = (i: number, len: number) => {
+      const dist = Math.min(i, len - 1 - i);
+      const t = Math.min(1, dist / 4);
+      return t * t * (3 - 2 * t);
+    };
 
-    const ceilingAt = (i: number) =>
-      Math.min(
-        MAX_PILE,
-        Math.max(5.5, 7.75 + Math.sin(i * 0.045) * 1.45 + Math.cos(i * 0.11 + 0.7) * 0.8),
-      );
+    const floorAt = (i: number, len: number) => {
+      const wave =
+        Math.sin(i * 0.14) * 0.8 + Math.sin(i * 0.29 + 1.4) * 0.5 + Math.cos(i * 0.08 + 0.6) * 0.4;
+      return Math.max(0.2, 1.1 + wave) * edgeTaper(i, len);
+    };
+
+    const ceilingAt = (i: number, len: number) => {
+      const wave = Math.sin(i * 0.12) * 2.1 + Math.cos(i * 0.27 + 0.9) * 1.2;
+      return Math.min(MAX_PILE, Math.max(4.5, 7.2 + wave)) * edgeTaper(i, len);
+    };
 
     const measureGroundY = () => {
       const footer = document.querySelector<HTMLElement>('main footer');
@@ -187,12 +196,13 @@ export function SnowfallCanvas() {
 
     const seedPile = (arr: Float32Array) => {
       for (let i = 0; i < arr.length; i++) {
-        // Gentle, plump rolling drifts visible right on startup (1.8–4.8px).
+        // Low, wavy initial snow base (0–3px) that builds up softly as flakes land.
         const rolling =
-          Math.sin(i * 0.055) * 1.0 +
-          Math.sin(i * 0.13 + 1.1) * 0.65 +
-          Math.cos(i * 0.24 + 2.4) * 0.3;
-        arr[i] = Math.min(ceilingAt(i), Math.max(1.8, 3.2 + rolling));
+          Math.sin(i * 0.14) * 1.1 +
+          Math.sin(i * 0.29 + 1.4) * 0.65 +
+          Math.cos(i * 0.08 + 0.6) * 0.45;
+        const raw = Math.min(3.0, Math.max(0, 1.4 + rolling)) * edgeTaper(i, arr.length);
+        arr[i] = Math.min(ceilingAt(i, arr.length), raw);
       }
     };
 
@@ -212,24 +222,24 @@ export function SnowfallCanvas() {
 
     const depositSnow = (x: number, radius: number) => {
       const center = Math.round(x / BUCKET_PX);
-      const amount = 0.48 + radius * 0.28;
-      const spread = [0.12, 0.35, 0.72, 1.0, 0.72, 0.35, 0.12];
+      const amount = 0.42 + radius * 0.24;
+      const spread = [0.15, 0.45, 0.8, 1.0, 0.8, 0.45, 0.15];
       for (let offset = -3; offset <= 3; offset++) {
         const idx = center + offset;
         if (idx < 0 || idx >= pile.length) continue;
         const w = spread[offset + 3] ?? 0;
-        const next = (pile[idx] ?? 0) + amount * w;
-        pile[idx] = Math.min(ceilingAt(idx), next);
+        const next = (pile[idx] ?? 0) + amount * w * edgeTaper(idx, pile.length);
+        pile[idx] = Math.min(ceilingAt(idx, pile.length), next);
       }
-      // Two smoothing passes keep drifts plump and rounded rather than spiky.
-      for (let pass = 0; pass < 2; pass++) {
+      // Three gentle smoothing passes keep curves broad and pillowy.
+      for (let pass = 0; pass < 3; pass++) {
         for (let offset = -4; offset <= 4; offset++) {
           const idx = center + offset;
           if (idx <= 0 || idx >= pile.length - 1) continue;
           const left = pile[idx - 1] ?? 0;
           const mid = pile[idx] ?? 0;
           const right = pile[idx + 1] ?? 0;
-          pile[idx] = Math.min(ceilingAt(idx), mid * 0.64 + (left + right) * 0.18);
+          pile[idx] = Math.min(ceilingAt(idx, pile.length), mid * 0.56 + (left + right) * 0.22);
         }
       }
     };
@@ -312,7 +322,7 @@ export function SnowfallCanvas() {
       const melt = 0.11 * dt;
       for (let i = 0; i < pile.length; i++) {
         const current = pile[i] ?? 0;
-        const base = floorAt(i);
+        const base = floorAt(i, pile.length);
         if (current > base) {
           pile[i] = Math.max(base, current - melt);
         }
@@ -320,6 +330,7 @@ export function SnowfallCanvas() {
 
       // Draw the accumulated snow ridge sitting flush on top of the footer line.
       if (pile.length > 2) {
+        ctx.save();
         ctx.beginPath();
         ctx.moveTo(0, groundY);
         ctx.lineTo(0, groundY - (pile[0] ?? 0));
@@ -336,31 +347,23 @@ export function SnowfallCanvas() {
 
         const snowGrad = ctx.createLinearGradient(0, groundY - MAX_PILE, 0, groundY);
         if (isDark) {
-          snowGrad.addColorStop(0, '#f7f9fc');
-          snowGrad.addColorStop(0.65, '#edf2f8');
-          snowGrad.addColorStop(1, '#dce4ee');
+          snowGrad.addColorStop(0, '#f5f8fc');
+          snowGrad.addColorStop(0.65, '#e8eef6');
+          snowGrad.addColorStop(1, '#d6e0ec');
+          ctx.shadowColor = 'rgba(235, 245, 255, 0.35)';
+          ctx.shadowBlur = 4;
+          ctx.shadowOffsetY = -0.5;
         } else {
           snowGrad.addColorStop(0, '#ffffff');
-          snowGrad.addColorStop(0.65, '#f2f6fb');
-          snowGrad.addColorStop(1, '#e2eaf3');
+          snowGrad.addColorStop(0.65, '#f1f5fa');
+          snowGrad.addColorStop(1, '#dfe8f2');
+          ctx.shadowColor = 'rgba(148, 163, 184, 0.35)';
+          ctx.shadowBlur = 3;
+          ctx.shadowOffsetY = -0.5;
         }
         ctx.fillStyle = snowGrad;
         ctx.fill();
-
-        // Crisp natural snow crest along the top contour.
-        ctx.beginPath();
-        ctx.moveTo(0, groundY - (pile[0] ?? 0));
-        for (let i = 1; i < pile.length - 1; i++) {
-          const x = i * BUCKET_PX;
-          const y = groundY - (pile[i] ?? 0);
-          const nextX = (i + 1) * BUCKET_PX;
-          const nextY = groundY - (pile[i + 1] ?? 0);
-          ctx.quadraticCurveTo(x, y, (x + nextX) * 0.5, (y + nextY) * 0.5);
-        }
-        ctx.lineTo(width, groundY - (pile[pile.length - 1] ?? 0));
-        ctx.strokeStyle = isDark ? '#ffffff' : '#cbd5e1';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        ctx.restore();
       }
 
       rafId = window.requestAnimationFrame(render);
