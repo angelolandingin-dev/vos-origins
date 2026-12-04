@@ -153,7 +153,7 @@ export function SnowfallCanvas() {
     if (!ctx) return;
 
     const BUCKET_PX = 4;
-    const MAX_PILE = 13;
+    const MAX_PILE = 10;
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -164,6 +164,15 @@ export function SnowfallCanvas() {
     let lastGroundCheck = 0;
     let rafId = 0;
     let lastTime = performance.now();
+
+    const floorAt = (i: number) =>
+      Math.max(1.6, 2.5 + Math.sin(i * 0.055) * 0.65 + Math.sin(i * 0.13 + 1.1) * 0.35);
+
+    const ceilingAt = (i: number) =>
+      Math.min(
+        MAX_PILE,
+        Math.max(5.5, 7.75 + Math.sin(i * 0.045) * 1.45 + Math.cos(i * 0.11 + 0.7) * 0.8),
+      );
 
     const measureGroundY = () => {
       const footer = document.querySelector<HTMLElement>('main footer');
@@ -178,12 +187,12 @@ export function SnowfallCanvas() {
 
     const seedPile = (arr: Float32Array) => {
       for (let i = 0; i < arr.length; i++) {
-        // Gentle, plump rolling drifts visible right on startup.
+        // Gentle, plump rolling drifts visible right on startup (1.8–4.8px).
         const rolling =
-          Math.sin(i * 0.055) * 1.4 +
-          Math.sin(i * 0.13 + 1.1) * 0.95 +
-          Math.cos(i * 0.24 + 2.4) * 0.45;
-        arr[i] = Math.max(2.2, 4.2 + rolling);
+          Math.sin(i * 0.055) * 1.0 +
+          Math.sin(i * 0.13 + 1.1) * 0.65 +
+          Math.cos(i * 0.24 + 2.4) * 0.3;
+        arr[i] = Math.min(ceilingAt(i), Math.max(1.8, 3.2 + rolling));
       }
     };
 
@@ -203,14 +212,14 @@ export function SnowfallCanvas() {
 
     const depositSnow = (x: number, radius: number) => {
       const center = Math.round(x / BUCKET_PX);
-      const amount = 0.55 + radius * 0.32;
+      const amount = 0.48 + radius * 0.28;
       const spread = [0.12, 0.35, 0.72, 1.0, 0.72, 0.35, 0.12];
       for (let offset = -3; offset <= 3; offset++) {
         const idx = center + offset;
         if (idx < 0 || idx >= pile.length) continue;
         const w = spread[offset + 3] ?? 0;
         const next = (pile[idx] ?? 0) + amount * w;
-        pile[idx] = Math.min(MAX_PILE, next);
+        pile[idx] = Math.min(ceilingAt(idx), next);
       }
       // Two smoothing passes keep drifts plump and rounded rather than spiky.
       for (let pass = 0; pass < 2; pass++) {
@@ -220,7 +229,7 @@ export function SnowfallCanvas() {
           const left = pile[idx - 1] ?? 0;
           const mid = pile[idx] ?? 0;
           const right = pile[idx + 1] ?? 0;
-          pile[idx] = mid * 0.64 + (left + right) * 0.18;
+          pile[idx] = Math.min(ceilingAt(idx), mid * 0.64 + (left + right) * 0.18);
         }
       }
     };
@@ -297,6 +306,16 @@ export function SnowfallCanvas() {
         ctx.beginPath();
         ctx.arc(drawX, f.y, f.r, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Gently settle/melt elevated mounds so drifts stay wavy instead of flattening out.
+      const melt = 0.11 * dt;
+      for (let i = 0; i < pile.length; i++) {
+        const current = pile[i] ?? 0;
+        const base = floorAt(i);
+        if (current > base) {
+          pile[i] = Math.max(base, current - melt);
+        }
       }
 
       // Draw the accumulated snow ridge sitting flush on top of the footer line.
