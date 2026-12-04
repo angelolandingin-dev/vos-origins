@@ -135,6 +135,25 @@
       opacity: 0.35;
     }
   }
+  @keyframes holiday-twinkle {
+    0%,
+    100% {
+      opacity: 0.92;
+    }
+    50% {
+      opacity: 0.42;
+    }
+  }
+}
+
+.holiday-bulb {
+  animation: holiday-twinkle 3400ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holiday-bulb {
+    animation: none;
+  }
 }
 
 /* Light theme (default). */

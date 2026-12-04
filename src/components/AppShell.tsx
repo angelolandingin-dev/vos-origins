@@ -23,7 +23,9 @@ import type { AuthStatus } from '../api/types';
 import { isTauriRuntime } from '../api/invoke';
 import { NAV_ITEMS, type Route } from '../app/navigation';
 import type { AsyncResult, Notice, PromotionState } from '../app/context';
+import { useSeasonalEffects } from '../app/seasonal';
 import type { UpdateInfo } from '../app/updater';
+import { HolidayLights, SnowfallCanvas } from './SeasonalEffects';
 import { cx } from './ui/cx';
 import { Button, GitHubMark, IconButton, Spinner } from './ui/primitives';
 
@@ -298,6 +300,7 @@ export function AppShell({
   const connected = Boolean(status?.authenticated);
   const fixtureMode = status?.dataSource === 'fixture' || (!status && auth.loading);
   const tablistRef = useRef<HTMLDivElement>(null);
+  const { active: seasonalActive } = useSeasonalEffects();
 
   return (
     <div className="flex h-full flex-col bg-ground text-fg">
@@ -312,7 +315,8 @@ export function AppShell({
         <WindowsControls />
       </header>
 
-      <div className="flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2.5">
+      <div className="relative flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2.5">
+        {seasonalActive ? <HolidayLights /> : null}
         <div className="flex min-w-0 items-center gap-2">
           <div
             className="flex h-[25px] min-w-0 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[11px]"
@@ -459,6 +463,8 @@ export function AppShell({
           onDismiss={onDismissPromotionDock}
         />
       ) : null}
+
+      {seasonalActive ? <SnowfallCanvas /> : null}
 
       {notice ? (
         <ToastNotification key={notice.id} notice={notice} onDismiss={onDismissNotice} />
