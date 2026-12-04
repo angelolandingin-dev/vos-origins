@@ -152,7 +152,7 @@ export function SnowfallCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const BUCKET_PX = 8;
+    const BUCKET_PX = 3;
     const MAX_PILE = 10;
 
     let width = window.innerWidth;
@@ -168,19 +168,20 @@ export function SnowfallCanvas() {
     // Taper smoothly to 0 at the left/right window edges so there are no sharp vertical cliffs.
     const edgeTaper = (i: number, len: number) => {
       const dist = Math.min(i, len - 1 - i);
-      const t = Math.min(1, dist / 4);
+      const t = Math.min(1, dist / 8);
       return t * t * (3 - 2 * t);
     };
 
     const floorAt = (i: number, len: number) => {
       const wave =
-        Math.sin(i * 0.14) * 0.8 + Math.sin(i * 0.29 + 1.4) * 0.5 + Math.cos(i * 0.08 + 0.6) * 0.4;
-      return Math.max(0.2, 1.1 + wave) * edgeTaper(i, len);
+        Math.sin(i * 0.24) * 0.8 + Math.sin(i * 0.51 + 1.4) * 0.5 + Math.cos(i * 0.13 + 0.6) * 0.35;
+      return Math.max(0.2, 1.0 + wave) * edgeTaper(i, len);
     };
 
     const ceilingAt = (i: number, len: number) => {
-      const wave = Math.sin(i * 0.12) * 2.1 + Math.cos(i * 0.27 + 0.9) * 1.2;
-      return Math.min(MAX_PILE, Math.max(4.5, 7.2 + wave)) * edgeTaper(i, len);
+      const wave =
+        Math.sin(i * 0.22) * 2.2 + Math.cos(i * 0.47 + 0.9) * 1.3 + Math.sin(i * 0.11 + 2.1) * 0.8;
+      return Math.min(MAX_PILE, Math.max(4.0, 7.2 + wave)) * edgeTaper(i, len);
     };
 
     const measureGroundY = () => {
@@ -196,12 +197,12 @@ export function SnowfallCanvas() {
 
     const seedPile = (arr: Float32Array) => {
       for (let i = 0; i < arr.length; i++) {
-        // Low, wavy initial snow base (0–3px) that builds up softly as flakes land.
+        // Low, wavy initial snow base (0–3px) with compact hills that grow as flakes land.
         const rolling =
-          Math.sin(i * 0.14) * 1.1 +
-          Math.sin(i * 0.29 + 1.4) * 0.65 +
-          Math.cos(i * 0.08 + 0.6) * 0.45;
-        const raw = Math.min(3.0, Math.max(0, 1.4 + rolling)) * edgeTaper(i, arr.length);
+          Math.sin(i * 0.24) * 1.05 +
+          Math.sin(i * 0.51 + 1.4) * 0.65 +
+          Math.cos(i * 0.13 + 0.6) * 0.4;
+        const raw = Math.min(3.0, Math.max(0, 1.3 + rolling)) * edgeTaper(i, arr.length);
         arr[i] = Math.min(ceilingAt(i, arr.length), raw);
       }
     };
@@ -222,25 +223,23 @@ export function SnowfallCanvas() {
 
     const depositSnow = (x: number, radius: number) => {
       const center = Math.round(x / BUCKET_PX);
-      const amount = 0.42 + radius * 0.24;
-      const spread = [0.15, 0.45, 0.8, 1.0, 0.8, 0.45, 0.15];
-      for (let offset = -3; offset <= 3; offset++) {
+      const amount = 1.1 + radius * 0.55;
+      const spread = [0.25, 0.7, 1.0, 0.7, 0.25];
+      for (let offset = -2; offset <= 2; offset++) {
         const idx = center + offset;
         if (idx < 0 || idx >= pile.length) continue;
-        const w = spread[offset + 3] ?? 0;
+        const w = spread[offset + 2] ?? 0;
         const next = (pile[idx] ?? 0) + amount * w * edgeTaper(idx, pile.length);
         pile[idx] = Math.min(ceilingAt(idx, pile.length), next);
       }
-      // Three gentle smoothing passes keep curves broad and pillowy.
-      for (let pass = 0; pass < 3; pass++) {
-        for (let offset = -4; offset <= 4; offset++) {
-          const idx = center + offset;
-          if (idx <= 0 || idx >= pile.length - 1) continue;
-          const left = pile[idx - 1] ?? 0;
-          const mid = pile[idx] ?? 0;
-          const right = pile[idx + 1] ?? 0;
-          pile[idx] = Math.min(ceilingAt(idx, pile.length), mid * 0.56 + (left + right) * 0.22);
-        }
+      // Single light smoothing pass keeps hills compact while rounding off sharp spikes.
+      for (let offset = -3; offset <= 3; offset++) {
+        const idx = center + offset;
+        if (idx <= 0 || idx >= pile.length - 1) continue;
+        const left = pile[idx - 1] ?? 0;
+        const mid = pile[idx] ?? 0;
+        const right = pile[idx + 1] ?? 0;
+        pile[idx] = Math.min(ceilingAt(idx, pile.length), mid * 0.72 + (left + right) * 0.14);
       }
     };
 
@@ -318,12 +317,12 @@ export function SnowfallCanvas() {
         ctx.fill();
       }
 
-      // Gently settle/melt elevated mounds so drifts stay wavy instead of flattening out.
-      const melt = 0.11 * dt;
+      // Very slow settling on elevated hills so real mounds can build up while staying wavy.
+      const melt = 0.012 * dt;
       for (let i = 0; i < pile.length; i++) {
         const current = pile[i] ?? 0;
         const base = floorAt(i, pile.length);
-        if (current > base) {
+        if (current > base + 1.5) {
           pile[i] = Math.max(base, current - melt);
         }
       }
