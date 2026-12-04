@@ -29,13 +29,6 @@ export function isSeasonalActive(mode: SeasonalMode): boolean {
   return isHolidaySeason();
 }
 
-function applySeasonalAttribute(mode: SeasonalMode): void {
-  if (typeof document === 'undefined') return;
-  document.documentElement.dataset['seasonal'] = isSeasonalActive(mode) ? 'on' : 'off';
-}
-
-applySeasonalAttribute(currentMode);
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -50,7 +43,6 @@ function getSnapshot(): SeasonalMode {
 export function setSeasonalMode(mode: SeasonalMode): void {
   if (currentMode === mode) return;
   currentMode = mode;
-  applySeasonalAttribute(mode);
   try {
     window.localStorage.setItem(STORAGE_KEY, mode);
   } catch {
