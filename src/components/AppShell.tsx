@@ -25,7 +25,7 @@ import { NAV_ITEMS, type Route } from '../app/navigation';
 import type { AsyncResult, Notice, PromotionState } from '../app/context';
 import { useSeasonalEffects } from '../app/seasonal';
 import type { UpdateInfo } from '../app/updater';
-import { HolidayLights, SnowfallCanvas } from './SeasonalEffects';
+import { FrostedCorners, HolidayLights, SnowfallCanvas } from './SeasonalEffects';
 import { cx } from './ui/cx';
 import { Button, GitHubMark, IconButton, Spinner } from './ui/primitives';
 
@@ -306,7 +306,10 @@ export function AppShell({
     <div className="flex h-full flex-col bg-ground text-fg">
       <header
         data-tauri-drag-region
-        className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface pr-1 pl-2.5"
+        className={cx(
+          'flex h-7 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface pr-1 pl-2.5',
+          seasonalActive && 'seasonal-frost-bar',
+        )}
       >
         <div className="flex min-w-0 items-center gap-2" data-tauri-drag-region title="VOS Origins">
           <BranchMark />
@@ -315,7 +318,12 @@ export function AppShell({
         <WindowsControls />
       </header>
 
-      <div className="relative flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2.5">
+      <div
+        className={cx(
+          'relative flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2.5',
+          seasonalActive && 'seasonal-frost-header',
+        )}
+      >
         {seasonalActive ? <HolidayLights /> : null}
         <div className="flex min-w-0 items-center gap-2">
           <div
@@ -464,6 +472,7 @@ export function AppShell({
         />
       ) : null}
 
+      {seasonalActive ? <FrostedCorners /> : null}
       {seasonalActive ? <SnowfallCanvas /> : null}
 
       {notice ? (
