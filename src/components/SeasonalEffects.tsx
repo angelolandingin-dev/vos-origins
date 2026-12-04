@@ -152,25 +152,77 @@ export function SnowfallCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const BUCKET_PX = 4;
+    const MAX_PILE = 13;
+
     let width = window.innerWidth;
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let flakes: Flake[] = [];
+    let pile = new Float32Array(Math.ceil(width / BUCKET_PX) + 1);
+    let groundY = height;
+    let lastGroundCheck = 0;
     let rafId = 0;
     let lastTime = performance.now();
+
+    const measureGroundY = () => {
+      const footer = document.querySelector<HTMLElement>('main footer');
+      if (footer) {
+        const rect = footer.getBoundingClientRect();
+        if (rect.height > 0 && rect.top > 120 && rect.top <= height) {
+          return Math.round(rect.top);
+        }
+      }
+      return height;
+    };
+
+    const seedPile = (arr: Float32Array) => {
+      for (let i = 0; i < arr.length; i++) {
+        // Gentle, plump rolling drifts visible right on startup.
+        const rolling =
+          Math.sin(i * 0.055) * 1.4 +
+          Math.sin(i * 0.13 + 1.1) * 0.95 +
+          Math.cos(i * 0.24 + 2.4) * 0.45;
+        arr[i] = Math.max(2.2, 4.2 + rolling);
+      }
+    };
 
     const createFlake = (randomY: boolean): Flake => {
       const depth = Math.random();
       return {
         x: Math.random() * width,
-        y: randomY ? Math.random() * height : -8 - Math.random() * 24,
-        r: 1.1 + depth * 2.1,
-        speedY: 14 + depth * 24,
+        y: randomY ? Math.random() * Math.max(100, groundY) : -8 - Math.random() * 24,
+        r: 1.2 + depth * 2.2,
+        speedY: 16 + depth * 26,
         driftAmp: 6 + depth * 12,
         driftFreq: 0.4 + Math.random() * 0.6,
         phase: Math.random() * Math.PI * 2,
-        opacity: 0.16 + depth * 0.34,
+        opacity: 0.26 + depth * 0.48,
       };
+    };
+
+    const depositSnow = (x: number, radius: number) => {
+      const center = Math.round(x / BUCKET_PX);
+      const amount = 0.55 + radius * 0.32;
+      const spread = [0.12, 0.35, 0.72, 1.0, 0.72, 0.35, 0.12];
+      for (let offset = -3; offset <= 3; offset++) {
+        const idx = center + offset;
+        if (idx < 0 || idx >= pile.length) continue;
+        const w = spread[offset + 3] ?? 0;
+        const next = (pile[idx] ?? 0) + amount * w;
+        pile[idx] = Math.min(MAX_PILE, next);
+      }
+      // Two smoothing passes keep drifts plump and rounded rather than spiky.
+      for (let pass = 0; pass < 2; pass++) {
+        for (let offset = -4; offset <= 4; offset++) {
+          const idx = center + offset;
+          if (idx <= 0 || idx >= pile.length - 1) continue;
+          const left = pile[idx - 1] ?? 0;
+          const mid = pile[idx] ?? 0;
+          const right = pile[idx + 1] ?? 0;
+          pile[idx] = mid * 0.64 + (left + right) * 0.18;
+        }
+      }
     };
 
     const resize = () => {
@@ -183,7 +235,19 @@ export function SnowfallCanvas() {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const targetCount = Math.max(28, Math.min(64, Math.round(width / 26)));
+      groundY = measureGroundY();
+      const nextLen = Math.ceil(width / BUCKET_PX) + 1;
+      if (pile.length !== nextLen) {
+        const nextPile = new Float32Array(nextLen);
+        seedPile(nextPile);
+        const copyLen = Math.min(pile.length, nextLen);
+        for (let i = 0; i < copyLen; i++) {
+          nextPile[i] = Math.max(nextPile[i] ?? 0, pile[i] ?? 0);
+        }
+        pile = nextPile;
+      }
+
+      const targetCount = Math.max(36, Math.min(76, Math.round(width / 22)));
       if (flakes.length < targetCount) {
         while (flakes.length < targetCount) flakes.push(createFlake(true));
       } else if (flakes.length > targetCount) {
@@ -191,22 +255,38 @@ export function SnowfallCanvas() {
       }
     };
 
+    seedPile(pile);
     resize();
 
     const render = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const elapsed = now / 1000;
-      const isDark = document.documentElement.dataset['theme'] === 'dark';
-      const rgb = isDark ? '226, 238, 255' : '125, 152, 186';
+
+      if (now - lastGroundCheck > 400) {
+        lastGroundCheck = now;
+        groundY = measureGroundY();
+      }
+
+      const root = document.documentElement;
+      const isDark =
+        root.classList.contains('dark') ||
+        (!root.classList.contains('light') &&
+          window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+      const rgb = isDark ? '226, 240, 255' : '125, 152, 186';
 
       ctx.clearRect(0, 0, width, height);
+
+      // Draw falling flakes and accumulate on the snowline.
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
         if (!f) continue;
         f.y += f.speedY * dt;
         const drawX = f.x + Math.sin(elapsed * f.driftFreq + f.phase) * f.driftAmp;
-        if (f.y - f.r > height) {
+        const col = Math.max(0, Math.min(pile.length - 1, Math.round(drawX / BUCKET_PX)));
+        const surfaceY = groundY - (pile[col] ?? 0);
+        if (f.y + f.r * 0.5 >= surfaceY) {
+          depositSnow(drawX, f.r);
           flakes[i] = createFlake(false);
           continue;
         }
@@ -217,6 +297,49 @@ export function SnowfallCanvas() {
         ctx.beginPath();
         ctx.arc(drawX, f.y, f.r, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Draw the accumulated snow ridge sitting flush on top of the footer line.
+      if (pile.length > 2) {
+        ctx.beginPath();
+        ctx.moveTo(0, groundY);
+        ctx.lineTo(0, groundY - (pile[0] ?? 0));
+        for (let i = 1; i < pile.length - 1; i++) {
+          const x = i * BUCKET_PX;
+          const y = groundY - (pile[i] ?? 0);
+          const nextX = (i + 1) * BUCKET_PX;
+          const nextY = groundY - (pile[i + 1] ?? 0);
+          ctx.quadraticCurveTo(x, y, (x + nextX) * 0.5, (y + nextY) * 0.5);
+        }
+        ctx.lineTo(width, groundY - (pile[pile.length - 1] ?? 0));
+        ctx.lineTo(width, groundY);
+        ctx.closePath();
+
+        const snowGrad = ctx.createLinearGradient(0, groundY - MAX_PILE, 0, groundY);
+        if (isDark) {
+          snowGrad.addColorStop(0, 'rgba(232, 244, 255, 0.92)');
+          snowGrad.addColorStop(1, 'rgba(196, 220, 246, 0.72)');
+        } else {
+          snowGrad.addColorStop(0, 'rgba(236, 244, 253, 0.95)');
+          snowGrad.addColorStop(1, 'rgba(186, 210, 236, 0.78)');
+        }
+        ctx.fillStyle = snowGrad;
+        ctx.fill();
+
+        // Soft bright crest along the snowdrift contour.
+        ctx.beginPath();
+        ctx.moveTo(0, groundY - (pile[0] ?? 0));
+        for (let i = 1; i < pile.length - 1; i++) {
+          const x = i * BUCKET_PX;
+          const y = groundY - (pile[i] ?? 0);
+          const nextX = (i + 1) * BUCKET_PX;
+          const nextY = groundY - (pile[i + 1] ?? 0);
+          ctx.quadraticCurveTo(x, y, (x + nextX) * 0.5, (y + nextY) * 0.5);
+        }
+        ctx.lineTo(width, groundY - (pile[pile.length - 1] ?? 0));
+        ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
 
       rafId = window.requestAnimationFrame(render);
@@ -252,68 +375,5 @@ export function SnowfallCanvas() {
 
   return (
     <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-30" />
-  );
-}
-
-function FrostCornerSvg({ id, className }: { id: string; className?: string }) {
-  return (
-    <svg
-      width="132"
-      height="132"
-      viewBox="0 0 132 132"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <defs>
-        <radialGradient
-          id={id}
-          cx="0"
-          cy="0"
-          r="1"
-          gradientUnits="userSpaceOnUse"
-          gradientTransform="scale(128)"
-        >
-          <stop offset="0%" stopColor="var(--frost-tint)" stopOpacity="0.32" />
-          <stop offset="48%" stopColor="var(--frost-tint)" stopOpacity="0.1" />
-          <stop offset="100%" stopColor="var(--frost-tint)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <rect width="132" height="132" fill={`url(#${id})`} />
-      <g stroke="var(--frost-crystal)" strokeLinecap="round" strokeWidth="1" opacity="0.5">
-        <path d="M2 2 L54 54 M18 18 L18 32 M18 18 L32 18 M34 34 L34 45 M34 34 L45 34" />
-        <path d="M2 2 L76 22 M28 9 L36 2 M48 14 L54 6 M48 14 L42 24" />
-        <path d="M2 2 L22 76 M9 28 L2 36 M14 48 L6 54 M14 48 L24 42" />
-        <path d="M2 2 L92 6 M38 3 L45 10 M66 4 L72 11" opacity="0.6" />
-        <path d="M2 2 L6 92 M3 38 L10 45 M4 66 L11 72" opacity="0.6" />
-      </g>
-      <g fill="var(--frost-crystal)" opacity="0.42">
-        <circle cx="58" cy="24" r="1.2" />
-        <circle cx="24" cy="58" r="1.2" />
-        <circle cx="42" cy="42" r="1.4" />
-        <circle cx="72" cy="14" r="0.9" />
-        <circle cx="14" cy="72" r="0.9" />
-      </g>
-    </svg>
-  );
-}
-
-export function FrostedCorners() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none"
-    >
-      <FrostCornerSvg id="frost-glow-tl" className="absolute top-0 left-0" />
-      <FrostCornerSvg id="frost-glow-tr" className="absolute top-0 right-0 -scale-x-100" />
-      <FrostCornerSvg
-        id="frost-glow-bl"
-        className="absolute bottom-0 left-0 -scale-y-100 opacity-75"
-      />
-      <FrostCornerSvg
-        id="frost-glow-br"
-        className="absolute right-0 bottom-0 -scale-x-100 -scale-y-100 opacity-75"
-      />
-    </div>
   );
 }

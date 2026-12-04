@@ -156,43 +156,6 @@
   }
 }
 
-:root {
-  --frost-tint: #93c5fd;
-  --frost-crystal: #60a5fa;
-  --frost-bar-top: rgba(147, 197, 253, 0.16);
-  --frost-header-top: rgba(186, 230, 253, 0.14);
-  --frost-rim: rgba(147, 197, 253, 0.35);
-  --frost-glass: rgba(255, 255, 255, 0.84);
-}
-
-:root[data-theme='dark'] {
-  --frost-tint: #bae6fd;
-  --frost-crystal: #dbeafe;
-  --frost-bar-top: rgba(186, 230, 253, 0.08);
-  --frost-header-top: rgba(186, 230, 253, 0.055);
-  --frost-rim: rgba(219, 234, 254, 0.16);
-  --frost-glass: rgba(24, 30, 41, 0.82);
-}
-
-.seasonal-frost-bar {
-  background-image: linear-gradient(180deg, var(--frost-bar-top) 0%, transparent 100%);
-  box-shadow: inset 0 1px 0 var(--frost-rim);
-}
-
-.seasonal-frost-header {
-  background-image: linear-gradient(180deg, var(--frost-header-top) 0%, transparent 85%);
-}
-
-:root[data-seasonal='on'] [role='dialog'],
-:root[data-seasonal='on'] [role='status'],
-:root[data-seasonal='on'] [role='menu'] {
-  background-color: var(--frost-glass);
-  backdrop-filter: blur(10px) saturate(1.15);
-  box-shadow:
-    inset 0 1px 0 var(--frost-rim),
-    var(--dialog-shadow);
-}
-
 /* Light theme (default). */
 :root {
   color-scheme: light;
