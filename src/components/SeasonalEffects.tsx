@@ -336,16 +336,18 @@ export function SnowfallCanvas() {
 
         const snowGrad = ctx.createLinearGradient(0, groundY - MAX_PILE, 0, groundY);
         if (isDark) {
-          snowGrad.addColorStop(0, 'rgba(232, 244, 255, 0.92)');
-          snowGrad.addColorStop(1, 'rgba(196, 220, 246, 0.72)');
+          snowGrad.addColorStop(0, '#f7f9fc');
+          snowGrad.addColorStop(0.65, '#edf2f8');
+          snowGrad.addColorStop(1, '#dce4ee');
         } else {
-          snowGrad.addColorStop(0, 'rgba(236, 244, 253, 0.95)');
-          snowGrad.addColorStop(1, 'rgba(186, 210, 236, 0.78)');
+          snowGrad.addColorStop(0, '#ffffff');
+          snowGrad.addColorStop(0.65, '#f2f6fb');
+          snowGrad.addColorStop(1, '#e2eaf3');
         }
         ctx.fillStyle = snowGrad;
         ctx.fill();
 
-        // Soft bright crest along the snowdrift contour.
+        // Crisp natural snow crest along the top contour.
         ctx.beginPath();
         ctx.moveTo(0, groundY - (pile[0] ?? 0));
         for (let i = 1; i < pile.length - 1; i++) {
@@ -356,7 +358,7 @@ export function SnowfallCanvas() {
           ctx.quadraticCurveTo(x, y, (x + nextX) * 0.5, (y + nextY) * 0.5);
         }
         ctx.lineTo(width, groundY - (pile[pile.length - 1] ?? 0));
-        ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.85)';
+        ctx.strokeStyle = isDark ? '#ffffff' : '#cbd5e1';
         ctx.lineWidth = 1;
         ctx.stroke();
       }
