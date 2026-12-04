@@ -25,7 +25,7 @@ jobs:
 
   rust:
     name: Rust (fmt + clippy + test + deny)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # Pinned to the channel in rust-toolchain.toml: an unpinned stable turned
